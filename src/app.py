@@ -48,20 +48,8 @@ os.makedirs(app.config['PROCESSED_FOLDER'], exist_ok=True)
 progress_tracker = {}
 
 if __name__ == "__main__":
-
-    if os.getenv("FLASK_ENV") == "development":
-
-        app.run(
-            host="0.0.0.0",
-            port=5000,
-            debug=True
-        )
-
-    else:
-
-        serve(
-            app,
-            host="0.0.0.0",
-            port=int(os.environ.get("PORT", 5000)),
-            threads=8
-        )
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=True
+    )
