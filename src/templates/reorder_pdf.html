@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reordenar Páginas PDF - iPDF</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Usamos CSS Grid para un diseño más robusto */
+        .thumbnail-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            /* Crea columnas adaptables */
+            gap: 15px;
+            /* Crea el espacio entre las miniaturas */
+            padding: 20px;
+            border: 2px dashed #ccc;
+            border-radius: 10px;
+            min-height: 200px;
+            overflow-y: auto;
+        }
+
+        /* Estilos para cada miniatura de página */
+        .page-thumbnail {
+            position: relative;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            overflow: hidden;
+            cursor: grab;
+            user-select: none;
+            transition: transform 0.2s ease-in-out;
+            border: 2px solid transparent;
+            height: auto;
+            /* Permite que la altura se ajuste automáticamente */
+        }
+
+        .page-thumbnail:hover {
+            border-color: #0d6efd;
+        }
+
+        .page-thumbnail.dragging {
+            opacity: 0.5;
+            border-color: #6c757d;
+            transform: scale(0.95);
+        }
+
+        .page-number {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            background-color: rgba(0, 0, 0, 0.5);
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.8em;
+            z-index: 10;
+        }
+
+        .page-thumbnail canvas {
+            display: block;
+            width: 100%;
+            /* Asegura que el canvas ocupe todo el ancho del contenedor */
+            height: auto;
+            /* Mantiene la proporción de la imagen */
+        }
+    </style>
+</head>
+
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="/">iPDF</a>
+        </div>
+    </nav>
+    <div class="container mt-5">
+        <div class="text-center mb-4">
+            <h2>Reordenar Páginas de un PDF</h2>
+            <p>Sube tu PDF, arrastra las miniaturas para reordenar las páginas y descarga el nuevo archivo.</p>
+        </div>
+        <div class="card p-4">
+            <form id="reorderForm">
+                <div class="mb-3">
+                    <label for="pdfFile" class="form-label">Selecciona un archivo PDF:</label>
+                    <input class="form-control" type="file" id="pdfFile" name="pdf" accept=".pdf" required>
+                </div>
+            </form>
+
+            <div id="loading" class="text-center my-4 d-none">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Cargando...</span>
+                </div>
+                <p class="mt-2">Cargando páginas...</p>
+            </div>
+
+            <div id="thumbnailArea" class="mt-4 d-none">
+                <p class="text-muted">Arrastra y suelta las páginas para reordenarlas.</p>
+                <div id="thumbnailContainer" class="thumbnail-container">
+                </div>
+                <div class="d-grid gap-2 mt-4">
+                    <button id="reorderBtn" class="btn btn-primary btn-lg" type="submit" disabled>Reordenar PDF</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+    </script>
+
+    <script>
+        const pdfFile = document.getElementById('pdfFile');
+        const thumbnailArea = document.getElementById('thumbnailArea');
+        const thumbnailContainer = document.getElementById('thumbnailContainer');
+        const loading = document.getElementById('loading');
+        const reorderBtn = document.getElementById('reorderBtn');
+
+        let file;
+
+        pdfFile.addEventListener('change', (e) => {
+            file = e.target.files[0];
+            if (file && file.type === 'application/pdf') {
+                loadPdf(file);
+            } else {
+                alert('Por favor, selecciona un archivo PDF válido.');
+            }
+        });
+
+        async function loadPdf(file) {
+            loading.classList.remove('d-none');
+            thumbnailArea.classList.add('d-none');
+            thumbnailContainer.innerHTML = '';
+            reorderBtn.disabled = true;
+
+            const reader = new FileReader();
+            reader.onload = async () => {
+                const pdfData = new Uint8Array(reader.result);
+                try {
+                    const pdf = await pdfjsLib.getDocument({ data: pdfData }).promise;
+
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const viewport = page.getViewport({ scale: 0.5 });
+
+                        const canvas = document.createElement('canvas');
+                        const context = canvas.getContext('2d');
+                        canvas.height = viewport.height;
+                        canvas.width = viewport.width;
+
+                        const renderContext = {
+                            canvasContext: context,
+                            viewport: viewport
+                        };
+
+                        await page.render(renderContext).promise;
+
+                        const thumbnailDiv = document.createElement('div');
+                        thumbnailDiv.classList.add('page-thumbnail');
+                        thumbnailDiv.draggable = true;
+                        thumbnailDiv.dataset.pageIndex = i - 1;
+
+                        const pageNumber = document.createElement('span');
+                        pageNumber.classList.add('page-number');
+                        pageNumber.textContent = i;
+
+                        thumbnailDiv.appendChild(pageNumber);
+                        thumbnailDiv.appendChild(canvas);
+                        thumbnailContainer.appendChild(thumbnailDiv);
+                    }
+
+                    loading.classList.add('d-none');
+                    thumbnailArea.classList.remove('d-none');
+                    reorderBtn.disabled = false;
+                    setupDragAndDrop();
+
+                } catch (error) {
+                    console.error("Error al cargar el PDF:", error);
+                    alert('No se pudo cargar el PDF. Puede estar dañado.');
+                    loading.classList.add('d-none');
+                    reorderBtn.disabled = true;
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function setupDragAndDrop() {
+            const thumbnails = thumbnailContainer.querySelectorAll('.page-thumbnail');
+            let dragged = null;
+            let scrollInterval = null;
+            const SCROLL_AREA = 100; // Pixels from the edge to start scrolling
+            const SCROLL_SPEED = 15; // Pixels to scroll each interval
+
+            // Función para iniciar el scroll automático
+            const startAutoScroll = (direction) => {
+                if (scrollInterval) return;
+                scrollInterval = setInterval(() => {
+                    if (direction === 'up') {
+                        thumbnailContainer.scrollTop -= SCROLL_SPEED;
+                    } else {
+                        thumbnailContainer.scrollTop += SCROLL_SPEED;
+                    }
+                }, 50);
+            };
+
+            const stopAutoScroll = () => {
+                clearInterval(scrollInterval);
+                scrollInterval = null;
+            };
+
+            // Evento dragstart para saber qué elemento se está arrastrando
+            thumbnailContainer.addEventListener('dragstart', (e) => {
+                const target = e.target.closest('.page-thumbnail');
+                if (target) {
+                    dragged = target;
+                    e.dataTransfer.effectAllowed = 'move';
+                    setTimeout(() => target.classList.add('dragging'), 0);
+                }
+            });
+
+            // Evento dragover para manejar el auto-scroll y la posición de soltado
+            thumbnailContainer.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                if (!dragged) return;
+
+                // Lógica para auto-scroll
+                const containerRect = thumbnailContainer.getBoundingClientRect();
+                const mouseY = e.clientY - containerRect.top;
+
+                if (mouseY < SCROLL_AREA && thumbnailContainer.scrollTop > 0) {
+                    startAutoScroll('up');
+                } else if (mouseY > containerRect.height - SCROLL_AREA && thumbnailContainer.scrollTop < thumbnailContainer.scrollHeight - thumbnailContainer.clientHeight) {
+                    startAutoScroll('down');
+                } else {
+                    stopAutoScroll();
+                }
+
+                // Lógica de movimiento en el contenedor
+                const target = e.target.closest('.page-thumbnail');
+                if (target && target !== dragged) {
+                    const reference = (e.clientY < target.getBoundingClientRect().top + target.offsetHeight / 2) ? target : target.nextSibling;
+                    thumbnailContainer.insertBefore(dragged, reference);
+                }
+            });
+
+            // Detener el scroll si el arrastre sale del contenedor
+            thumbnailContainer.addEventListener('dragleave', stopAutoScroll);
+            thumbnailContainer.addEventListener('dragend', stopAutoScroll);
+
+            // Evento drop para la reubicación final
+            thumbnailContainer.addEventListener('drop', (e) => {
+                e.preventDefault();
+                stopAutoScroll();
+                if (dragged) {
+                    dragged.classList.remove('dragging');
+                }
+            });
+        }
+
+        reorderBtn.addEventListener('click', async () => {
+            const finalOrder = Array.from(thumbnailContainer.children).map(el => el.dataset.pageIndex);
+
+            const formData = new FormData();
+            formData.append('pdf', file);
+            formData.append('page_order', finalOrder.join(','));
+
+            reorderBtn.textContent = 'Procesando...';
+            reorderBtn.disabled = true;
+
+            try {
+                const response = await fetch('/reorder_pdf', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `reordenado_${file.name}`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    window.URL.revokeObjectURL(url);
+                    alert('PDF reordenado y listo para descargar.');
+                } else {
+                    const errorText = await response.text();
+                    alert(`Error: ${errorText}`);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('No se pudo conectar con el servidor.');
+            } finally {
+                reorderBtn.textContent = 'Reordenar PDF';
+                reorderBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+
+</html>
